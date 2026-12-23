@@ -1,6 +1,6 @@
 -- language: Luau, file: loader.lua
--- Usage: paste your Discord webhook URL between the quotes on line 5, execute.
--- Never commit a real webhook into this public file.
+-- Single paste. Put your webhook below, run, done.
+-- Credits: TJ_Techs (YouTube)
 
 local WEBHOOK = "" -- <-- PASTE YOUR DISCORD WEBHOOK URL HERE
 
