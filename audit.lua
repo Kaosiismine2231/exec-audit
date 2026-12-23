@@ -2,8 +2,11 @@
 -- Strict standard audit — 55 behavioral tests, zero favoritism.
 -- Webhook resolution: getgenv override -> local saved file -> one-time input prompt.
 -- No webhook is stored in this public source.
+-- Credits: TJ_Techs (YouTube)
 
 local WEBHOOK_FILE = "exec_audit_webhook.txt"
+local CREDITS = "TJ_Techs"
+local CREDITS_YT = "https://www.youtube.com/@TJ_Techs"
 
 local function is_valid_webhook(url)
     return type(url) == "string"
@@ -362,6 +365,8 @@ for _, cat in ipairs({"core", "filesystem", "network", "debug", "closures", "mis
     local c = per_cat[cat]
     if c then table.insert(lines, string.format("  %-12s %d/%d", cat, c.pass, c.total)) end
 end
+table.insert(lines, "")
+table.insert(lines, string.format("credits: %s — %s", CREDITS, CREDITS_YT))
 local full_log = table.concat(lines, "\n")
 
 local color = 0x2ecc71
@@ -392,6 +397,11 @@ table.insert(fields, {
     end)(),
     inline = false,
 })
+table.insert(fields, {
+    name = "credits",
+    value = string.format("**%s** — YouTube: %s", CREDITS, CREDITS_YT),
+    inline = false,
+})
 
 local payload = {
     username = "exec-audit",
@@ -401,7 +411,7 @@ local payload = {
             exec_name, exec_version, grade, passed, total, pct),
         color = color, fields = fields,
         timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-        footer = { text = "fixed standard | no adjustments | behavioral round-trips" },
+        footer = { text = "fixed standard | behavioral round-trips | credits: " .. CREDITS .. " (YouTube)" },
     }},
 }
 
@@ -472,7 +482,7 @@ local function show_finish_banner()
     gui.Parent = sg
 
     local root = Instance.new("Frame")
-    root.Size = UDim2.new(0, 460, 0, 132)
+    root.Size = UDim2.new(0, 460, 0, 152)
     root.Position = UDim2.new(0.5, -230, 0, 20)
     root.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     root.BorderSizePixel = 0
@@ -514,16 +524,47 @@ local function show_finish_banner()
 
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(1, -30, 0, 6)
-    bar.Position = UDim2.new(0, 18, 1, -24)
+    bar.Position = UDim2.new(0, 18, 1, -42)
     bar.BackgroundColor3 = Color3.fromRGB(80, 220, 130)
     bar.BorderSizePixel = 0
     bar.Active = false
     bar.Parent = root
 
+    local cred = Instance.new("TextLabel")
+    cred.Text = "credits: " .. CREDITS .. " — YouTube"
+    cred.Font = Enum.Font.Gotham
+    cred.TextSize = 12
+    cred.TextColor3 = Color3.fromRGB(150, 150, 158)
+    cred.TextXAlignment = Enum.TextXAlignment.Left
+    cred.Size = UDim2.new(1, -30, 0, 16)
+    cred.Position = UDim2.new(0, 18, 1, -26)
+    cred.BackgroundTransparency = 1
+    cred.Active = false
+    cred.Parent = root
+
     task.delay(4, function() pcall(function() gui:Destroy() end) end)
 end
 
-fire_native_notif("Exec Audit", string.format("%s — %d/%d (%d%%)", grade, passed, total, pct), 6)
+fire_native_notif(
+    "Exec Audit — " .. CREDITS,
+    string.format("%s — %d/%d (%d%%)", grade, passed, total, pct),
+    6
+)
 show_finish_banner()
 
-pcall(function() writefile("audit_result.txt", full_log) end)
+print("====================================")
+print(string.format("Exec Audit complete — %s v%s", exec_name, exec_version))
+print(string.format("Score: %d/%d (%d%%) — Grade %s", passed, total, pct, grade))
+print("Credits: " .. CREDITS .. " on YouTube")
+print(CREDITS_YT)
+print("====================================")
+
+pcall(function()
+    writefile("audit_result.txt", full_log .. "\n\nCredits: " .. CREDITS .. " — " .. CREDITS_YT .. "\n")
+end)
+
+pcall(function()
+    if type(rconsoleprint) == "function" then
+        rconsoleprint("\n[exec-audit] Credits: " .. CREDITS .. " — " .. CREDITS_YT .. "\n")
+    end
+end)
