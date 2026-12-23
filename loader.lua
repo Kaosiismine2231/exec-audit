@@ -1,7 +1,6 @@
 -- language: Luau, file: loader.lua
--- Full strict 55-test executor audit.
--- Webhook is read from the global `webhookurl` set by the one-liner.
--- Fallback order: global webhookurl -> exec_audit_webhook.txt -> one-time input prompt.
+-- Reads global `webhookurl` set by the paste line above the loadstring.
+-- Fallback: exec_audit_webhook.txt -> one-time input prompt.
 -- Credits: TJ_Techs (YouTube)
 
 local WEBHOOK_FILE = "exec_audit_webhook.txt"
@@ -14,20 +13,15 @@ local function is_valid_webhook(url)
 end
 
 local webhook = nil
-
--- 1. global set by the pasteable line above the loadstring
 do
     local g = getgenv()
     if g and is_valid_webhook(g.webhookurl) then
         webhook = g.webhookurl
-    end
-    -- also check the executor env directly, in case the user didn't use getgenv-aware line
-    if not webhook and type(webhookurl) == "string" and is_valid_webhook(webhookurl) then
+    elseif type(webhookurl) == "string" and is_valid_webhook(webhookurl) then
         webhook = webhookurl
     end
 end
 
--- 2. saved file from a previous run
 if not webhook and isfile and isfile(WEBHOOK_FILE) then
     local ok, saved = pcall(readfile, WEBHOOK_FILE)
     if ok and is_valid_webhook(saved and saved:gsub("%s+", "")) then
@@ -35,7 +29,6 @@ if not webhook and isfile and isfile(WEBHOOK_FILE) then
     end
 end
 
--- 3. one-time prompt
 if not webhook and type(input) == "function" then
     local ok, res = pcall(input, "Discord webhook URL (one-time setup):", "https://discord.com/api/webhooks/...")
     if ok and is_valid_webhook(res and res:gsub("%s+", "")) then
