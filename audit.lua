@@ -1,5 +1,5 @@
--- language: Luau, file: audit.lua
--- Executor Audit Engine — in-game GUI, manual run, ✔/✘ checkmarks, %
+-- language: Luau
+-- Executor Audit — All-in-one in-game GUI (sUNC / UNC / Safety)
 -- Credits: TJ_Techs (YouTube)
 
 local CREDITS = "TJ_Techs"
@@ -361,7 +361,7 @@ local function build_unc_bank()
 end
 
 -- =========================================================
--- SAFETY BANK (fixed)
+-- SAFETY BANK
 -- =========================================================
 
 local function build_safety_bank()
@@ -431,7 +431,7 @@ local function safety_verdict(safety_score)
     local pct = safety_score.pct
     if pct >= 90 then return "SAFE TO USE", "Probably safe — all key safety checks passed.", Color3.fromRGB(46, 204, 113) end
     if pct >= 60 then return "PROBABLY SAFE", "Some safety checks failed — use with caution.", Color3.fromRGB(241, 196, 15) end
-    return "NOT SAFE", "Multiple critical safety checks failed — do not trust this executor.", Color3.fromRGB(231, 76, 60) end
+    return "NOT SAFE", "Multiple critical safety checks failed — do not trust this executor.", Color3.fromRGB(231, 76, 60)
 end
 
 -- =========================================================
@@ -442,6 +442,9 @@ local function build_gui()
     local plr = game:GetService("Players").LocalPlayer
     local sg = plr:WaitForChild("PlayerGui", 5)
     if not sg then return nil end
+
+    local old = sg:FindFirstChild("__exec_audit_ui")
+    if old then old:Destroy() end
 
     local gui = Instance.new("ScreenGui")
     gui.Name = "__exec_audit_ui"
@@ -620,39 +623,8 @@ local function build_gui()
     }
 end
 
--- Error banner handler used by loader if fetch/load fails
-getgenv().__exec_audit_show_error = function(msg)
-    local plr = game:GetService("Players").LocalPlayer
-    local sg = plr:WaitForChild("PlayerGui", 5)
-    if not sg then return end
-    local old = sg:FindFirstChild("__exec_audit_err")
-    if old then old:Destroy() end
-    local gui = Instance.new("ScreenGui")
-    gui.Name = "__exec_audit_err"
-    gui.ResetOnSpawn = false
-    gui.DisplayOrder = 999
-    gui.Parent = sg
-    local f = Instance.new("Frame")
-    f.Size = UDim2.new(0, 520, 0, 160)
-    f.Position = UDim2.new(0.5, -260, 0.5, -80)
-    f.BackgroundColor3 = Color3.fromRGB(30, 16, 16)
-    f.BorderSizePixel = 0
-    f.Parent = gui
-    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 10); c.Parent = f
-    local l = Instance.new("TextLabel")
-    l.Text = "Executor Audit Error\n" .. tostring(msg)
-    l.Font = Enum.Font.Gotham
-    l.TextSize = 13
-    l.TextColor3 = Color3.fromRGB(255, 200, 200)
-    l.TextWrapped = true
-    l.Size = UDim2.new(1, -24, 1, -24)
-    l.Position = UDim2.new(0, 12, 0, 12)
-    l.BackgroundTransparency = 1
-    l.Parent = f
-end
-
 -- =========================================================
--- RUN HANDLERS (manual only, zero auto-run)
+-- RUN HANDLERS
 -- =========================================================
 
 local ui = build_gui()
