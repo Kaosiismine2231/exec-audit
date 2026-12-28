@@ -1,7 +1,6 @@
 -- language: Luau, file: loader.lua
--- Executor Capability + Safety Audit Loader
+-- Executor Audit Loader with UI (sUNC + UNC + Safety verdict)
 -- Reads global `webhookurl` set above the loadstring.
--- Fallback: exec_audit_webhook.txt -> one-time input prompt.
 -- Credits: TJ_Techs (YouTube)
 
 local WEBHOOK_FILE = "exec_audit_webhook.txt"
@@ -22,14 +21,12 @@ do
         webhook = webhookurl
     end
 end
-
 if not webhook and isfile and isfile(WEBHOOK_FILE) then
     local ok, saved = pcall(readfile, WEBHOOK_FILE)
     if ok and is_valid_webhook(saved and saved:gsub("%s+", "")) then
         webhook = saved:gsub("%s+", "")
     end
 end
-
 if not webhook and type(input) == "function" then
     local ok, res = pcall(input, "Discord webhook URL (one-time setup):", "https://discord.com/api/webhooks/...")
     if ok and is_valid_webhook(res and res:gsub("%s+", "")) then
@@ -38,10 +35,10 @@ if not webhook and type(input) == "function" then
     end
 end
 
--- Inject webhook into shared env so audit.lua can read it
 getgenv().__exec_audit_webhook = webhook
+getgenv().__exec_audit_credits = { CREDITS = CREDITS, CREDITS_YT = CREDITS_YT }
 
--- Pull and run the full audit engine
+-- Pull the engine (which contains the UI + test banks)
 local ok, err = pcall(function()
     local src = game:HttpGet("https://raw.githubusercontent.com/Kaosiismine2231/exec-audit/main/audit.lua")
     local fn = loadstring(src)
