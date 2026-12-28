@@ -607,4 +607,231 @@ local function log_to_console(title, bank, safety)
         title, exec_name, exec_version, score.passed, score.total, score.pct, grade,
         verdict, safety.pct, detail, log
     )
-   
+    print(text)
+    if type(rconsoleprint) == "function" then
+        pcall(rconsoleprint, text)
+    end
+    pcall(function()
+        writefile("audit_result.txt", text .. "\nCredits: " .. CREDITS .. " — " .. CREDITS_YT .. "\n")
+    end)
+end
+
+-- =========================================================
+-- UI
+-- =========================================================
+
+local function build_ui()
+    local plr = game:GetService("Players").LocalPlayer
+    local sg = plr:WaitForChild("PlayerGui", 5)
+    if not sg then return nil end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "__exec_audit_ui"
+    gui.ResetOnSpawn = false
+    gui.DisplayOrder = 999
+    gui.Parent = sg
+
+    local root = Instance.new("Frame")
+    root.Size = UDim2.new(0, 520, 0, 420)
+    root.Position = UDim2.new(0.5, -260, 0.5, -210)
+    root.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+    root.BorderSizePixel = 0
+    root.Active = true
+    root.Draggable = true
+    root.Parent = gui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = root
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(70, 200, 120)
+    stroke.Thickness = 2
+    stroke.Parent = root
+
+    local title = Instance.new("TextLabel")
+    title.Text = "Executor Audit — " .. CREDITS
+    title.Font = Enum.Font.GothamBlack
+    title.TextSize = 18
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Size = UDim2.new(1, -30, 0, 28)
+    title.Position = UDim2.new(0, 16, 0, 10)
+    title.BackgroundTransparency = 1
+    title.Parent = root
+
+    local sub = Instance.new("TextLabel")
+    sub.Text = string.format("%s v%s | identity %d", exec_name, exec_version, identity)
+    sub.Font = Enum.Font.Gotham
+    sub.TextSize = 13
+    sub.TextColor3 = Color3.fromRGB(170, 170, 180)
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.Size = UDim2.new(1, -30, 0, 20)
+    sub.Position = UDim2.new(0, 16, 0, 38)
+    sub.BackgroundTransparency = 1
+    sub.Parent = root
+
+    local function make_btn(text, pos, color)
+        local btn = Instance.new("TextButton")
+        btn.Text = text
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 14
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.BackgroundColor3 = color
+        btn.BorderSizePixel = 0
+        btn.Size = UDim2.new(0, 150, 0, 36)
+        btn.Position = pos
+        btn.Parent = root
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0, 8)
+        c.Parent = btn
+        return btn
+    end
+
+    local btn_sunc = make_btn("Run sUNC", UDim2.new(0, 16, 0, 70), Color3.fromRGB(46, 160, 110))
+    local btn_unc  = make_btn("Run UNC",  UDim2.new(0, 178, 0, 70), Color3.fromRGB(50, 120, 190))
+    local btn_safe = make_btn("Run Safety", UDim2.new(0, 340, 0, 70), Color3.fromRGB(160, 110, 40))
+
+    local status = Instance.new("TextLabel")
+    status.Text = "Ready."
+    status.Font = Enum.Font.Gotham
+    status.TextSize = 13
+    status.TextColor3 = Color3.fromRGB(200, 200, 210)
+    status.TextXAlignment = Enum.TextXAlignment.Left
+    status.Size = UDim2.new(1, -32, 0, 22)
+    status.Position = UDim2.new(0, 16, 0, 116)
+    status.BackgroundTransparency = 1
+    status.Parent = root
+
+    local verdict_label = Instance.new("TextLabel")
+    verdict_label.Text = "Safety: —"
+    verdict_label.Font = Enum.Font.GothamBold
+    verdict_label.TextSize = 14
+    verdict_label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    verdict_label.TextXAlignment = Enum.TextXAlignment.Left
+    verdict_label.Size = UDim2.new(1, -32, 0, 24)
+    verdict_label.Position = UDim2.new(0, 16, 0, 142)
+    verdict_label.BackgroundTransparency = 1
+    verdict_label.Parent = root
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -32, 1, -220)
+    scroll.Position = UDim2.new(0, 16, 0, 174)
+    scroll.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 6
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.Parent = root
+
+    local c2 = Instance.new("UICorner")
+    c2.CornerRadius = UDim.new(0, 8)
+    c2.Parent = scroll
+
+    local output = Instance.new("TextLabel")
+    output.Text = ""
+    output.Font = Enum.Font.Code
+    output.TextSize = 12
+    output.TextColor3 = Color3.fromRGB(220, 220, 230)
+    output.TextXAlignment = Enum.TextXAlignment.Left
+    output.TextYAlignment = Enum.TextYAlignment.Top
+    output.TextWrapped = true
+    output.Size = UDim2.new(1, -12, 0, 0)
+    output.Position = UDim2.new(0, 6, 0, 6)
+    output.BackgroundTransparency = 1
+    output.AutomaticSize = Enum.AutomaticSize.Y
+    output.Parent = scroll
+
+    local credits = Instance.new("TextLabel")
+    credits.Text = "credits: " .. CREDITS .. " — YouTube"
+    credits.Font = Enum.Font.Gotham
+    credits.TextSize = 11
+    credits.TextColor3 = Color3.fromRGB(140, 140, 150)
+    credits.TextXAlignment = Enum.TextXAlignment.Left
+    credits.Size = UDim2.new(1, -32, 0, 16)
+    credits.Position = UDim2.new(0, 16, 1, -22)
+    credits.BackgroundTransparency = 1
+    credits.Parent = root
+
+    local function set_output(text)
+        output.Text = text
+    end
+
+    return {
+        gui = gui,
+        root = root,
+        btn_sunc = btn_sunc,
+        btn_unc = btn_unc,
+        btn_safe = btn_safe,
+        status = status,
+        verdict_label = verdict_label,
+        output = output,
+        set_output = set_output,
+    }
+end
+
+-- =========================================================
+-- RUN HANDLERS
+-- =========================================================
+
+local ui = build_ui()
+local last_safety = { pct = 0, passed = 0, total = 0 }
+
+local function run_bank(kind)
+    if not ui then return end
+    ui.status.Text = "Running " .. kind .. " bank..."
+    task.wait(0.05)
+
+    local bank = kind == "sUNC" and build_sunc_bank() or build_unc_bank()
+    local log, score = bank.format_log()
+    local grade = grade_for(score.pct)
+    local verdict, verdict_detail, color = safety_verdict(last_safety)
+
+    ui.status.Text = string.format("%s: %d/%d (%d%%) — grade %s", kind, score.passed, score.total, score.pct, grade)
+    ui.verdict_label.Text = string.format("Safety: %s (%d%%) — %s", verdict, last_safety.pct, verdict_detail)
+    ui.verdict_label.TextColor3 = Color3.fromRGB(
+        bit32.band(color, 0xFF0000) / 65536,
+        bit32.band(color, 0x00FF00) / 256,
+        bit32.band(color, 0x0000FF)
+    )
+    ui.set_output(log)
+
+    log_to_console(kind, bank, last_safety)
+    send_report(kind, bank, last_safety)
+end
+
+local function run_safety()
+    if not ui then return end
+    ui.status.Text = "Running safety bank..."
+    task.wait(0.05)
+
+    local bank = build_safety_bank()
+    local log, score = bank.format_log()
+    last_safety = score
+    local verdict, detail, color = safety_verdict(score)
+
+    ui.verdict_label.Text = string.format("Safety: %s (%d%%) — %s", verdict, score.pct, detail)
+    ui.verdict_label.TextColor3 = Color3.fromRGB(
+        bit32.band(color, 0xFF0000) / 65536,
+        bit32.band(color, 0x00FF00) / 256,
+        bit32.band(color, 0x0000FF)
+    )
+    ui.set_output(log)
+    log_to_console("Safety", bank, score)
+    send_report("Safety", bank, score)
+end
+
+if ui then
+    ui.btn_sunc.MouseButton1Click:Connect(function() run_bank("sUNC") end)
+    ui.btn_unc.MouseButton1Click:Connect(function() run_bank("UNC") end)
+    ui.btn_safe.MouseButton1Click:Connect(function() run_safety() end)
+    ui.status.Text = "Ready. Press a button to run."
+end
+
+-- Auto-run safety once on load (so verdict is ready)
+if ui then
+    task.spawn(function()
+        task.wait(0.2)
+        run_safety()
+    end)
+end
