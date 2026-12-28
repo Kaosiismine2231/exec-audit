@@ -1,11 +1,11 @@
 -- language: Luau, file: loader.lua
--- Executor Audit Loader — in-game GUI (sUNC / UNC / Safety tabs)
+-- Executor Audit Loader — in-game GUI only (no external console)
 -- Credits: TJ_Techs (YouTube)
 
-local CREDITS = "TJ_Techs"
-local CREDITS_YT = "https://www.youtube.com/@TJ_Techs"
-
-getgenv().__exec_audit_credits = { CREDITS = CREDITS, CREDITS_YT = CREDITS_YT }
+getgenv().__exec_audit_credits = {
+    CREDITS = "TJ_Techs",
+    CREDITS_YT = "https://www.youtube.com/@TJ_Techs",
+}
 
 local ok, err = pcall(function()
     local src = game:HttpGet("https://raw.githubusercontent.com/Kaosiismine2231/exec-audit/main/audit.lua")
