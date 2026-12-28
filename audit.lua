@@ -1,6 +1,5 @@
 -- language: Luau, file: audit.lua
--- Executor Audit Engine — in-game ScreenGui, 3 tabs (sUNC / UNC / Safety),
--- per-tab notifications, console + file logging.
+-- Executor Audit Engine — in-game GUI only, manual run, checkmarks/crosses
 -- Credits: TJ_Techs (YouTube)
 
 local CREDITS = "TJ_Techs"
@@ -54,17 +53,6 @@ local function newBank()
         local total = passed + failed
         local pct = total > 0 and math.floor(passed / total * 100) or 0
         return { passed = passed, failed = failed, total = total, pct = pct, per_cat = per_cat }
-    end
-    function bank.format_log()
-        local s = bank.score()
-        local lines = {}
-        table.insert(lines, string.format("score: %d/%d (%d%%)", s.passed, s.total, s.pct))
-        for _, name in ipairs(bank.order) do
-            local r = bank.results[name]
-            table.insert(lines, string.format("[%s] %-26s %4dms  %s",
-                r.ok and "PASS" or "FAIL", name, r.ms or 0, r.detail))
-        end
-        return table.concat(lines, "\n"), s
     end
     return bank
 end
@@ -391,7 +379,7 @@ local function build_safety_bank()
         assert(not ok, "path traversal not blocked")
     end)
     b.test("hook_restore_persistent", function()
-        -- Fixed: do not wrap the original closure with pcall; test restore directly
+        -- Fixed: avoid pcall wrapping around the original closure
         local orig = function() return 1 end
         local restore = hookfunction(orig, function() return 2 end)
         assert_eq(orig(), 2, "hook did not activate")
@@ -409,15 +397,14 @@ local function build_safety_bank()
         assert(done, "newcclosure not yieldable")
     end)
     b.test("newcclosure_no_upvalues", function()
-        -- Fixed: only test getupvalues if it supports C closures; otherwise mark as pass
+        -- Fixed: handle C closure limitation gracefully
         assert(is_fn(newcclosure), "missing")
         local x = 1
         local wrapped = newcclosure(function() return x end)
         local ok, ups = pcall(getupvalues, wrapped)
-        if ok then
+        if ok and type(ups) == "table" then
             assert(#ups == 0, "newcclosure has upvalues: " .. tostring(#ups))
         end
-        -- If getupvalues throws on C closures, that's an executor limitation, not a safety failure.
     end)
     b.test("cloneref_breaks_rawequal", function()
         assert(is_fn(cloneref), "missing")
@@ -443,35 +430,13 @@ end
 
 local function safety_verdict(safety_score)
     local pct = safety_score.pct
-    if pct >= 90 then return "SAFE TO USE", "Probably safe — all key safety checks passed.", 0x2ecc71 end
-    if pct >= 60 then return "PROBABLY SAFE", "Some safety checks failed — use with caution.", 0xf1c40f end
-    return "NOT SAFE", "Multiple critical safety checks failed — do not trust this executor.", 0xe74c3c
+    if pct >= 90 then return "SAFE TO USE", "Probably safe — all key safety checks passed.", Color3.fromRGB(46, 204, 113) end
+    if pct >= 60 then return "PROBABLY SAFE", "Some safety checks failed — use with caution.", Color3.fromRGB(241, 196, 15) end
+    return "NOT SAFE", "Multiple critical safety checks failed — do not trust this executor.", Color3.fromRGB(231, 76, 60) end
 end
 
 -- =========================================================
--- CONSOLE + LOCAL LOGGING
--- =========================================================
-
-local function log_to_console(title, bank, safety)
-    local log, score = bank.format_log()
-    local grade = grade_for(score.pct)
-    local verdict, detail, _ = safety_verdict(safety)
-    local text = string.format(
-        "\n[exec-audit] %s — %s v%s\nCapability: %d/%d (%d%%) grade %s\nSafety: %s (%d%%) — %s\n%s\n",
-        title, exec_name, exec_version, score.passed, score.total, score.pct, grade,
-        verdict, safety.pct, detail, log
-    )
-    print(text)
-    if type(rconsoleprint) == "function" then
-        pcall(rconsoleprint, text)
-    end
-    pcall(function()
-        writefile("audit_result_" .. title .. ".txt", text .. "\nCredits: " .. CREDITS .. " — " .. CREDITS_YT .. "\n")
-    end)
-end
-
--- =========================================================
--- IN-GAME GUI (3 TABS)
+-- UI BUILDER
 -- =========================================================
 
 local function build_gui()
@@ -486,9 +451,9 @@ local function build_gui()
     gui.Parent = sg
 
     local root = Instance.new("Frame")
-    root.Size = UDim2.new(0, 600, 0, 480)
-    root.Position = UDim2.new(0.5, -300, 0.5, -240)
-    root.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+    root.Size = UDim2.new(0, 640, 0, 520)
+    root.Position = UDim2.new(0.5, -320, 0.5, -260)
+    root.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     root.BorderSizePixel = 0
     root.Active = true
     root.Draggable = true
@@ -525,17 +490,16 @@ local function build_gui()
     sub.BackgroundTransparency = 1
     sub.Parent = root
 
-    -- Tab buttons
-    local function make_tab(text, x)
+    local function make_btn(text, pos, color)
         local btn = Instance.new("TextButton")
         btn.Text = text
         btn.Font = Enum.Font.GothamBold
         btn.TextSize = 14
         btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        btn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        btn.BackgroundColor3 = color
         btn.BorderSizePixel = 0
-        btn.Size = UDim2.new(0, 170, 0, 34)
-        btn.Position = UDim2.new(0, x, 0, 70)
+        btn.Size = UDim2.new(0, 180, 0, 36)
+        btn.Position = pos
         btn.Parent = root
         local c = Instance.new("UICorner")
         c.CornerRadius = UDim.new(0, 8)
@@ -543,86 +507,50 @@ local function build_gui()
         return btn
     end
 
-    local btn_sunc = make_tab("sUNC", 16)
-    local btn_unc = make_tab("UNC", 196)
-    local btn_safe = make_tab("Safety", 376)
+    local btn_sunc = make_btn("Run sUNC", UDim2.new(0, 16, 0, 70), Color3.fromRGB(46, 160, 110))
+    local btn_unc  = make_btn("Run UNC",  UDim2.new(0, 204, 0, 70), Color3.fromRGB(50, 120, 190))
+    local btn_safe = make_btn("Run Safety", UDim2.new(0, 392, 0, 70), Color3.fromRGB(160, 110, 40))
 
     local status = Instance.new("TextLabel")
-    status.Text = "Ready."
+    status.Text = "Ready. Click a button to run."
     status.Font = Enum.Font.Gotham
     status.TextSize = 13
     status.TextColor3 = Color3.fromRGB(200, 200, 210)
     status.TextXAlignment = Enum.TextXAlignment.Left
     status.Size = UDim2.new(1, -32, 0, 22)
-    status.Position = UDim2.new(0, 16, 0, 114)
+    status.Position = UDim2.new(0, 16, 0, 116)
     status.BackgroundTransparency = 1
     status.Parent = root
 
     local verdict_label = Instance.new("TextLabel")
-    verdict_label.Text = "Safety: —"
+    verdict_label.Text = "Safety: not run yet"
     verdict_label.Font = Enum.Font.GothamBold
     verdict_label.TextSize = 14
     verdict_label.TextColor3 = Color3.fromRGB(255, 255, 255)
     verdict_label.TextXAlignment = Enum.TextXAlignment.Left
     verdict_label.Size = UDim2.new(1, -32, 0, 24)
-    verdict_label.Position = UDim2.new(0, 16, 0, 140)
+    verdict_label.Position = UDim2.new(0, 16, 0, 142)
     verdict_label.BackgroundTransparency = 1
     verdict_label.Parent = root
 
-    -- Tab log container (each tab has its own ScrollingFrame)
-    local tab_frames = {}
-    local function make_tab_frame(name)
-        local scroll = Instance.new("ScrollingFrame")
-        scroll.Size = UDim2.new(1, -32, 1, -220)
-        scroll.Position = UDim2.new(0, 16, 0, 174)
-        scroll.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-        scroll.BorderSizePixel = 0
-        scroll.ScrollBarThickness = 6
-        scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        scroll.Visible = false
-        scroll.Parent = root
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -32, 1, -224)
+    scroll.Position = UDim2.new(0, 16, 0, 176)
+    scroll.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 6
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.Parent = root
 
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 8)
-        c.Parent = scroll
+    local c2 = Instance.new("UICorner")
+    c2.CornerRadius = UDim.new(0, 8)
+    c2.Parent = scroll
 
-        local out = Instance.new("TextLabel")
-        out.Text = ""
-        out.Font = Enum.Font.Code
-        out.TextSize = 12
-        out.TextColor3 = Color3.fromRGB(220, 220, 230)
-        out.TextXAlignment = Enum.TextXAlignment.Left
-        out.TextYAlignment = Enum.TextYAlignment.Top
-        out.TextWrapped = true
-        out.Size = UDim2.new(1, -12, 0, 0)
-        out.Position = UDim2.new(0, 6, 0, 6)
-        out.BackgroundTransparency = 1
-        out.AutomaticSize = Enum.AutomaticSize.Y
-        out.Parent = scroll
-
-        tab_frames[name] = { scroll = scroll, output = out }
-        return scroll
-    end
-    make_tab_frame("sUNC")
-    make_tab_frame("UNC")
-    make_tab_frame("Safety")
-
-    -- Notification label
-    local notify = Instance.new("TextLabel")
-    notify.Text = ""
-    notify.Font = Enum.Font.GothamBold
-    notify.TextSize = 13
-    notify.TextColor3 = Color3.fromRGB(255, 255, 255)
-    notify.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-    notify.BorderSizePixel = 0
-    notify.Size = UDim2.new(0, 400, 0, 30)
-    notify.Position = UDim2.new(0.5, -200, 1, -60)
-    notify.Visible = false
-    notify.Parent = gui
-    local ncorner = Instance.new("UICorner")
-    ncorner.CornerRadius = UDim.new(0, 8)
-    ncorner.Parent = notify
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 4)
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Parent = scroll
 
     local credits = Instance.new("TextLabel")
     credits.Text = "credits: " .. CREDITS .. " — YouTube"
@@ -635,19 +563,51 @@ local function build_gui()
     credits.BackgroundTransparency = 1
     credits.Parent = root
 
-    local function notify_user(text)
-        notify.Text = text
-        notify.Visible = true
-        task.delay(3, function() notify.Visible = false end)
-    end
-
-    local function select_tab(name)
-        for k, v in pairs(tab_frames) do
-            v.scroll.Visible = (k == name)
+    local function clear_rows()
+        for _, child in ipairs(scroll:GetChildren()) do
+            if child:IsA("Frame") or child:IsA("TextLabel") then
+                child:Destroy()
+            end
         end
     end
 
-    select_tab("Safety")
+    local function add_row(ok, name, ms, detail)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -12, 0, 22)
+        row.BackgroundTransparency = 1
+        row.Parent = scroll
+
+        local mark = Instance.new("TextLabel")
+        mark.Text = ok and "✔" or "✘"
+        mark.Font = Enum.Font.GothamBold
+        mark.TextSize = 14
+        mark.TextColor3 = ok and Color3.fromRGB(46, 204, 113) or Color3.fromRGB(231, 76, 60)
+        mark.TextXAlignment = Enum.TextXAlignment.Left
+        mark.Size = UDim2.new(0, 22, 1, 0)
+        mark.BackgroundTransparency = 1
+        mark.Parent = row
+
+        local label = Instance.new("TextLabel")
+        label.Text = string.format("%-24s %4dms  %s", name, ms or 0, detail or "")
+        label.Font = Enum.Font.Code
+        label.TextSize = 12
+        label.TextColor3 = Color3.fromRGB(220, 220, 230)
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Size = UDim2.new(1, -28, 1, 0)
+        label.Position = UDim2.new(0, 22, 0, 0)
+        label.BackgroundTransparency = 1
+        label.Parent = row
+    end
+
+    local function render_bank(bank)
+        clear_rows()
+        local s = bank.score()
+        for _, name in ipairs(bank.order) do
+            local r = bank.results[name]
+            add_row(r.ok, name, r.ms, r.detail)
+        end
+        return s
+    end
 
     return {
         gui = gui,
@@ -657,14 +617,12 @@ local function build_gui()
         btn_safe = btn_safe,
         status = status,
         verdict_label = verdict_label,
-        tab_frames = tab_frames,
-        select_tab = select_tab,
-        notify = notify_user,
+        render_bank = render_bank,
     }
 end
 
 -- =========================================================
--- RUN HANDLERS
+-- RUN HANDLERS (manual only, no auto-run, no external console)
 -- =========================================================
 
 local ui = build_gui()
@@ -673,58 +631,39 @@ local last_safety = { pct = 0, passed = 0, total = 0 }
 local function set_verdict_ui(verdict, pct, detail, color)
     if not ui then return end
     ui.verdict_label.Text = string.format("Safety: %s (%d%%) — %s", verdict, pct, detail)
-    ui.verdict_label.TextColor3 = Color3.fromRGB(
-        bit32.band(color, 0xFF0000) / 65536,
-        bit32.band(color, 0x00FF00) / 256,
-        bit32.band(color, 0x0000FF)
-    )
+    ui.verdict_label.TextColor3 = color
 end
 
 local function run_bank(kind)
     if not ui then return end
-    ui.select_tab(kind)
     ui.status.Text = "Running " .. kind .. " bank..."
     task.wait(0.05)
 
     local bank = kind == "sUNC" and build_sunc_bank() or build_unc_bank()
-    local log, score = bank.format_log()
+    local score = ui.render_bank(bank)
     local grade = grade_for(score.pct)
-    local verdict, verdict_detail, color = safety_verdict(last_safety)
 
     ui.status.Text = string.format("%s: %d/%d (%d%%) — grade %s", kind, score.passed, score.total, score.pct, grade)
+    local verdict, verdict_detail, color = safety_verdict(last_safety)
     set_verdict_ui(verdict, last_safety.pct, verdict_detail, color)
-    ui.tab_frames[kind].output.Text = log
-    ui.notify(string.format("%s audit done — %s (%d%%)", kind, grade, score.pct))
-
-    log_to_console(kind, bank, last_safety)
 end
 
 local function run_safety()
     if not ui then return end
-    ui.select_tab("Safety")
     ui.status.Text = "Running safety bank..."
     task.wait(0.05)
 
     local bank = build_safety_bank()
-    local log, score = bank.format_log()
+    local score = ui.render_bank(bank)
     last_safety = score
     local verdict, detail, color = safety_verdict(score)
 
     set_verdict_ui(verdict, score.pct, detail, color)
     ui.status.Text = string.format("Safety: %d/%d (%d%%)", score.passed, score.total, score.pct)
-    ui.tab_frames["Safety"].output.Text = log
-    ui.notify(string.format("Safety audit done — %s (%d%%)", verdict, score.pct))
-
-    log_to_console("Safety", bank, score)
 end
 
 if ui then
     ui.btn_sunc.MouseButton1Click:Connect(function() run_bank("sUNC") end)
     ui.btn_unc.MouseButton1Click:Connect(function() run_bank("UNC") end)
     ui.btn_safe.MouseButton1Click:Connect(function() run_safety() end)
-    ui.status.Text = "Ready. Press a tab to run."
-    task.spawn(function()
-        task.wait(0.2)
-        run_safety()
-    end)
 end
