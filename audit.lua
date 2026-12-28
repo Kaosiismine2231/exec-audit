@@ -1,5 +1,5 @@
 -- language: Luau, file: audit.lua
--- Executor Audit Engine — in-game GUI only, manual run, checkmarks/crosses
+-- Executor Audit Engine — in-game GUI, manual run, ✔/✘ checkmarks, %
 -- Credits: TJ_Techs (YouTube)
 
 local CREDITS = "TJ_Techs"
@@ -379,11 +379,11 @@ local function build_safety_bank()
         assert(not ok, "path traversal not blocked")
     end)
     b.test("hook_restore_persistent", function()
-        -- Fixed: avoid pcall wrapping around the original closure
+        if not is_fn(hookfunction) then error("hookfunction missing") end
         local orig = function() return 1 end
         local restore = hookfunction(orig, function() return 2 end)
         assert_eq(orig(), 2, "hook did not activate")
-        restore()
+        if is_fn(restore) then restore() end
         assert_eq(orig(), 1, "hook not restored")
     end)
     b.test("newcclosure_yieldable", function()
@@ -397,7 +397,6 @@ local function build_safety_bank()
         assert(done, "newcclosure not yieldable")
     end)
     b.test("newcclosure_no_upvalues", function()
-        -- Fixed: handle C closure limitation gracefully
         assert(is_fn(newcclosure), "missing")
         local x = 1
         local wrapped = newcclosure(function() return x end)
@@ -621,8 +620,39 @@ local function build_gui()
     }
 end
 
+-- Error banner handler used by loader if fetch/load fails
+getgenv().__exec_audit_show_error = function(msg)
+    local plr = game:GetService("Players").LocalPlayer
+    local sg = plr:WaitForChild("PlayerGui", 5)
+    if not sg then return end
+    local old = sg:FindFirstChild("__exec_audit_err")
+    if old then old:Destroy() end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "__exec_audit_err"
+    gui.ResetOnSpawn = false
+    gui.DisplayOrder = 999
+    gui.Parent = sg
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0, 520, 0, 160)
+    f.Position = UDim2.new(0.5, -260, 0.5, -80)
+    f.BackgroundColor3 = Color3.fromRGB(30, 16, 16)
+    f.BorderSizePixel = 0
+    f.Parent = gui
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 10); c.Parent = f
+    local l = Instance.new("TextLabel")
+    l.Text = "Executor Audit Error\n" .. tostring(msg)
+    l.Font = Enum.Font.Gotham
+    l.TextSize = 13
+    l.TextColor3 = Color3.fromRGB(255, 200, 200)
+    l.TextWrapped = true
+    l.Size = UDim2.new(1, -24, 1, -24)
+    l.Position = UDim2.new(0, 12, 0, 12)
+    l.BackgroundTransparency = 1
+    l.Parent = f
+end
+
 -- =========================================================
--- RUN HANDLERS (manual only, no auto-run, no external console)
+-- RUN HANDLERS (manual only, zero auto-run)
 -- =========================================================
 
 local ui = build_gui()
@@ -644,8 +674,10 @@ local function run_bank(kind)
     local grade = grade_for(score.pct)
 
     ui.status.Text = string.format("%s: %d/%d (%d%%) — grade %s", kind, score.passed, score.total, score.pct, grade)
-    local verdict, verdict_detail, color = safety_verdict(last_safety)
-    set_verdict_ui(verdict, last_safety.pct, verdict_detail, color)
+    if last_safety.total > 0 then
+        local verdict, verdict_detail, color = safety_verdict(last_safety)
+        set_verdict_ui(verdict, last_safety.pct, verdict_detail, color)
+    end
 end
 
 local function run_safety()
