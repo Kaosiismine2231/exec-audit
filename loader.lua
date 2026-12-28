@@ -1,6 +1,5 @@
 -- language: Luau, file: loader.lua
--- Executor Audit Loader — UI, sUNC bank, UNC bank, Safety verdict
--- No webhook. Reports via UI, Roblox console, and audit_result.txt.
+-- Executor Audit Loader — in-game GUI (sUNC / UNC / Safety tabs)
 -- Credits: TJ_Techs (YouTube)
 
 local CREDITS = "TJ_Techs"
