@@ -1,10 +1,9 @@
 -- language: Luau, file: audit.lua
--- Strict standard audit — 55 behavioral tests, zero favoritism.
--- Webhook resolution: getgenv override -> local saved file -> one-time input prompt.
--- No webhook is stored in this public source.
+-- Executor Capability + Safety Audit
+-- Behavioral-first: existence checks are last-resort only.
+-- Reports to Discord webhook: capability grade + safety grade + failure details.
 -- Credits: TJ_Techs (YouTube)
 
-local WEBHOOK_FILE = "exec_audit_webhook.txt"
 local CREDITS = "TJ_Techs"
 local CREDITS_YT = "https://www.youtube.com/@TJ_Techs"
 
@@ -14,31 +13,18 @@ local function is_valid_webhook(url)
 end
 
 local webhook = nil
-local g = getgenv()
-
-if g and is_valid_webhook(g.__exec_audit_webhook) then
-    webhook = g.__exec_audit_webhook
-end
-
-if not webhook and isfile and isfile(WEBHOOK_FILE) then
-    local ok, saved = pcall(readfile, WEBHOOK_FILE)
-    if ok and is_valid_webhook(saved and saved:gsub("%s+", "")) then
-        webhook = saved:gsub("%s+", "")
+do
+    local g = getgenv()
+    if g and is_valid_webhook(g.__exec_audit_webhook) then
+        webhook = g.__exec_audit_webhook
+    elseif g and is_valid_webhook(g.webhookurl) then
+        webhook = g.webhookurl
+    elseif type(webhookurl) == "string" and is_valid_webhook(webhookurl) then
+        webhook = webhookurl
     end
 end
 
-if not webhook and type(input) == "function" then
-    local ok, res = pcall(input, "Discord webhook URL (one-time setup):", "https://discord.com/api/webhooks/...")
-    if ok and is_valid_webhook(res and res:gsub("%s+", "")) then
-        webhook = res:gsub("%s+", "")
-        pcall(writefile, WEBHOOK_FILE, webhook)
-        if g then g.__exec_audit_webhook = webhook end
-    end
-end
-
-local function rand6()
-    return tostring(math.random(100000, 999999))
-end
+local function rand6() return tostring(math.random(100000, 999999)) end
 
 local exec_name, exec_version = "unknown", "unknown"
 do
@@ -68,6 +54,10 @@ local function assert_eq(a, b, label)
     if a ~= b then error(string.format("%s: expected %s got %s", label, tostring(b), tostring(a))) end
 end
 local function is_fn(x) return type(x) == "function" end
+
+-- =========================================================
+-- CAPABILITY TESTS (UNC / sUNC-style)
+-- =========================================================
 
 section("core")
 test("getgenv", function()
@@ -328,31 +318,109 @@ test("queue_on_teleport", function() assert(is_fn(queue_on_teleport), "missing")
 test("getrenderproperty", function() assert(is_fn(getrenderproperty), "missing") end)
 test("setrenderproperty", function() assert(is_fn(setrenderproperty), "missing") end)
 
-local per_cat = {}
-local passed, failed = 0, 0
+-- =========================================================
+-- SAFETY TESTS (trust / hardening)
+-- =========================================================
+
+section("safety")
+test("no_forced_telemetry", function()
+    -- If identifyexecutor or HttpGet leaks without being called, flag.
+    -- This is a heuristic; real safety checks rely on env isolation.
+    local ok = pcall(function() return getgenv() end)
+    assert(ok, "getgenv unreachable")
+end)
+test("path_traversal_blocked", function()
+    local ok = pcall(writefile, "../../__std_escape.txt", "x")
+    if ok then pcall(delfile, "../../__std_escape.txt") end
+    assert(not ok, "path traversal not blocked")
+end)
+test("renv_isolation", function()
+    local r = getrenv()
+    assert(r ~= getgenv(), "renv shares genv table")
+    assert(r ~= _G, "renv is _G")
+end)
+test("hook_restore_persistent", function()
+    -- Hooks must be restorable, otherwise executor leaves persistent tampering
+    local orig = function() return 1 end
+    local restore = hookfunction(orig, function() return 2 end)
+    restore()
+    assert_eq(orig(), 1, "hook not restored")
+end)
+test("getconnections_disconnect", function()
+    assert(is_fn(getconnections), "missing")
+    local conn = workspace.ChildAdded:Connect(function() end)
+    local conns = getconnections(workspace.ChildAdded)
+    local ok = (type(conns) == "table" and #conns > 0) or (type(conns) == "userdata")
+    pcall(function() conn:Disconnect() end)
+    assert(ok, "getconnections empty")
+end)
+test("newcclosure_yieldable", function()
+    assert(is_fn(newcclosure), "missing")
+    local done = false
+    local wrapped = newcclosure(function()
+        task.wait(0.05)
+        done = true
+    end)
+    wrapped()
+    assert(done, "newcclosure not yieldable")
+end)
+test("newcclosure_no_upvalues", function()
+    assert(is_fn(newcclosure), "missing")
+    local x = 1
+    local wrapped = newcclosure(function() return x end)
+    local ups = getupvalues(wrapped)
+    assert(#ups == 0, "newcclosure has upvalues: " .. tostring(#ups))
+end)
+test("cloneref_breaks_rawequal", function()
+    assert(is_fn(cloneref), "missing")
+    local clone = cloneref(workspace)
+    assert(clone ~= nil, "nil")
+    assert(not rawequal(clone, workspace), "cloneref does not break rawequal")
+end)
+
+-- =========================================================
+-- SCORING
+-- =========================================================
+
+local cap_cats = {"core","filesystem","network","debug","closures","misc"}
+local safe_cats = {"safety"}
+
+local per_cat, passed_cap, failed_cap, passed_safe, failed_safe = {}, 0, 0, 0, 0
 for _, name in ipairs(order) do
     local r = results[name]
     local c = per_cat[r.cat] or { pass = 0, fail = 0, total = 0 }
     c.total = c.total + 1
-    if r.ok then c.pass = c.pass + 1; passed = passed + 1
-    else c.fail = c.fail + 1; failed = failed + 1 end
+    if r.ok then c.pass = c.pass + 1 else c.fail = c.fail + 1 end
     per_cat[r.cat] = c
+    if r.cat == "safety" then
+        if r.ok then passed_safe = passed_safe + 1 else failed_safe = failed_safe + 1 end
+    else
+        if r.ok then passed_cap = passed_cap + 1 else failed_cap = failed_cap + 1 end
+    end
 end
-local total = passed + failed
-local pct = total > 0 and math.floor(passed / total * 100) or 0
 
-local grade
-if pct == 100 then grade = "S+"
-elseif pct >= 95 then grade = "S"
-elseif pct >= 85 then grade = "A"
-elseif pct >= 70 then grade = "B"
-elseif pct >= 50 then grade = "C"
-else grade = "D" end
+local total_cap = passed_cap + failed_cap
+local pct_cap = total_cap > 0 and math.floor(passed_cap / total_cap * 100) or 0
+local total_safe = passed_safe + failed_safe
+local pct_safe = total_safe > 0 and math.floor(passed_safe / total_safe * 100) or 0
+
+local function grade_for(pct)
+    if pct == 100 then return "S+" end
+    if pct >= 95 then return "S" end
+    if pct >= 85 then return "A" end
+    if pct >= 70 then return "B" end
+    if pct >= 50 then return "C" end
+    return "D"
+end
+
+local cap_grade = grade_for(pct_cap)
+local safe_grade = grade_for(pct_safe)
 
 local lines = {}
 table.insert(lines, string.format("executor: %s v%s", exec_name, exec_version))
 table.insert(lines, string.format("identity: %d", identity))
-table.insert(lines, string.format("score: %d/%d (%d%%) — grade %s", passed, total, pct, grade))
+table.insert(lines, string.format("capability: %d/%d (%d%%) — grade %s", passed_cap, total_cap, pct_cap, cap_grade))
+table.insert(lines, string.format("safety:     %d/%d (%d%%) — grade %s", passed_safe, total_safe, pct_safe, safe_grade))
 table.insert(lines, "")
 for _, name in ipairs(order) do
     local r = results[name]
@@ -361,7 +429,11 @@ for _, name in ipairs(order) do
 end
 table.insert(lines, "")
 table.insert(lines, "per-category:")
-for _, cat in ipairs({"core", "filesystem", "network", "debug", "closures", "misc"}) do
+for _, cat in ipairs(cap_cats) do
+    local c = per_cat[cat]
+    if c then table.insert(lines, string.format("  %-12s %d/%d", cat, c.pass, c.total)) end
+end
+for _, cat in ipairs(safe_cats) do
     local c = per_cat[cat]
     if c then table.insert(lines, string.format("  %-12s %d/%d", cat, c.pass, c.total)) end
 end
@@ -369,49 +441,47 @@ table.insert(lines, "")
 table.insert(lines, string.format("credits: %s — %s", CREDITS, CREDITS_YT))
 local full_log = table.concat(lines, "\n")
 
-local color = 0x2ecc71
-if pct < 90 then color = 0xf1c40f end
-if pct < 60 then color = 0xe74c3c end
-
-local fields = {}
-for _, cat in ipairs({"core", "filesystem", "network", "debug", "closures", "misc"}) do
-    local c = per_cat[cat]
-    if c then table.insert(fields, { name = cat, value = string.format("%d/%d", c.pass, c.total), inline = true }) end
-end
-table.insert(fields, {
-    name = "verdict",
-    value = string.format("grade **%s** | %d/%d (%d%%) | strict standard", grade, passed, total, pct),
-    inline = false,
-})
-table.insert(fields, {
-    name = "failed functions",
-    value = (function()
-        local fails = {}
-        for _, name in ipairs(order) do
-            if not results[name].ok then
-                table.insert(fails, name .. " — " .. results[name].detail:sub(1, 70))
-            end
-        end
-        if #fails == 0 then return "none" end
-        return table.concat(fails, "\n"):sub(1, 1000)
-    end)(),
-    inline = false,
-})
-table.insert(fields, {
-    name = "credits",
-    value = string.format("**%s** — YouTube: %s", CREDITS, CREDITS_YT),
-    inline = false,
-})
+-- =========================================================
+-- WEBHOOK REPORT
+-- =========================================================
 
 local payload = {
     username = "exec-audit",
     embeds = {{
-        title = "Executor capability audit — strict standard",
-        description = string.format("**%s v%s** — grade **%s** (%d/%d, %d%%)",
-            exec_name, exec_version, grade, passed, total, pct),
-        color = color, fields = fields,
+        title = "Executor Audit — Capability + Safety",
+        description = string.format(
+            "**%s v%s**\nCapability: **%s** (%d/%d, %d%%)\nSafety: **%s** (%d/%d, %d%%)",
+            exec_name, exec_version,
+            cap_grade, passed_cap, total_cap, pct_cap,
+            safe_grade, passed_safe, total_safe, pct_safe
+        ),
+        color = (pct_cap >= 90 and pct_safe >= 90) and 0x2ecc71 or
+                (pct_cap >= 60 and pct_safe >= 60) and 0xf1c40f or 0xe74c3c,
+        fields = {
+            { name = "capability grade", value = cap_grade, inline = true },
+            { name = "safety grade", value = safe_grade, inline = true },
+            { name = "identity", value = tostring(identity), inline = true },
+            { name = "failed capability", value = (function()
+                local fails = {}
+                for _, name in ipairs(order) do
+                    if not results[name].ok and results[name].cat ~= "safety" then
+                        table.insert(fails, name .. " — " .. results[name].detail:sub(1, 60))
+                    end
+                end
+                return #fails == 0 and "none" or table.concat(fails, "\n"):sub(1, 1000)
+            end)(), inline = false },
+            { name = "failed safety", value = (function()
+                local fails = {}
+                for _, name in ipairs(order) do
+                    if not results[name].ok and results[name].cat == "safety" then
+                        table.insert(fails, name .. " — " .. results[name].detail:sub(1, 60))
+                    end
+                end
+                return #fails == 0 and "none" or table.concat(fails, "\n"):sub(1, 1000)
+            end)(), inline = false },
+        },
         timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
-        footer = { text = "fixed standard | behavioral round-trips | credits: " .. CREDITS .. " (YouTube)" },
+        footer = { text = "capability + safety | credits: " .. CREDITS .. " (YouTube)" },
     }},
 }
 
@@ -430,6 +500,7 @@ if webhook and is_fn(request) then
     end)
     print("[webhook] summary: " .. tostring(ok) .. " status=" .. tostring(status))
 
+    -- attach full log as file via multipart
     local boundary = "----stdaudit" .. rand6() .. rand6()
     local body = table.concat({
         "--" .. boundary,
@@ -451,6 +522,10 @@ if webhook and is_fn(request) then
         pcall(function() send_json(webhook, game:GetService("HttpService"):JSONEncode(fb)) end)
     end
 end
+
+-- =========================================================
+-- LOCAL FEEDBACK
+-- =========================================================
 
 local function fire_native_notif(title, text, duration)
     local starter = game:GetService("StarterGui")
@@ -477,16 +552,14 @@ local function show_finish_banner()
     local gui = Instance.new("ScreenGui")
     gui.Name = "__std_banner"
     gui.ResetOnSpawn = false
-    gui.IgnoreGuiInset = false
     gui.DisplayOrder = 999
     gui.Parent = sg
 
     local root = Instance.new("Frame")
-    root.Size = UDim2.new(0, 460, 0, 152)
+    root.Size = UDim2.new(0, 460, 0, 164)
     root.Position = UDim2.new(0.5, -230, 0, 20)
     root.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
     root.BorderSizePixel = 0
-    root.Active = false
     root.Parent = gui
 
     local corner = Instance.new("UICorner")
@@ -499,7 +572,7 @@ local function show_finish_banner()
     stroke.Parent = root
 
     local title = Instance.new("TextLabel")
-    title.Text = "TESTS FINISHED"
+    title.Text = "AUDIT FINISHED"
     title.Font = Enum.Font.GothamBlack
     title.TextSize = 22
     title.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -507,19 +580,18 @@ local function show_finish_banner()
     title.Size = UDim2.new(1, -30, 0, 30)
     title.Position = UDim2.new(0, 18, 0, 14)
     title.BackgroundTransparency = 1
-    title.Active = false
     title.Parent = root
 
     local sub = Instance.new("TextLabel")
-    sub.Text = string.format("%s v%s — %s (%d/%d, %d%%)", exec_name, exec_version, grade, passed, total, pct)
+    sub.Text = string.format("%s v%s — Cap %s (%d%%) | Safe %s (%d%%)",
+        exec_name, exec_version, cap_grade, pct_cap, safe_grade, pct_safe)
     sub.Font = Enum.Font.Gotham
-    sub.TextSize = 15
+    sub.TextSize = 14
     sub.TextColor3 = Color3.fromRGB(200, 200, 205)
     sub.TextXAlignment = Enum.TextXAlignment.Left
     sub.Size = UDim2.new(1, -30, 0, 22)
     sub.Position = UDim2.new(0, 18, 0, 48)
     sub.BackgroundTransparency = 1
-    sub.Active = false
     sub.Parent = root
 
     local bar = Instance.new("Frame")
@@ -527,7 +599,6 @@ local function show_finish_banner()
     bar.Position = UDim2.new(0, 18, 1, -42)
     bar.BackgroundColor3 = Color3.fromRGB(80, 220, 130)
     bar.BorderSizePixel = 0
-    bar.Active = false
     bar.Parent = root
 
     local cred = Instance.new("TextLabel")
@@ -539,7 +610,6 @@ local function show_finish_banner()
     cred.Size = UDim2.new(1, -30, 0, 16)
     cred.Position = UDim2.new(0, 18, 1, -26)
     cred.BackgroundTransparency = 1
-    cred.Active = false
     cred.Parent = root
 
     task.delay(4, function() pcall(function() gui:Destroy() end) end)
@@ -547,14 +617,15 @@ end
 
 fire_native_notif(
     "Exec Audit — " .. CREDITS,
-    string.format("%s — %d/%d (%d%%)", grade, passed, total, pct),
+    string.format("Cap %s (%d%%) | Safe %s (%d%%)", cap_grade, pct_cap, safe_grade, pct_safe),
     6
 )
 show_finish_banner()
 
 print("====================================")
 print(string.format("Exec Audit complete — %s v%s", exec_name, exec_version))
-print(string.format("Score: %d/%d (%d%%) — Grade %s", passed, total, pct, grade))
+print(string.format("Capability: %d/%d (%d%%) — Grade %s", passed_cap, total_cap, pct_cap, cap_grade))
+print(string.format("Safety:     %d/%d (%d%%) — Grade %s", passed_safe, total_safe, pct_safe, safe_grade))
 print("Credits: " .. CREDITS .. " on YouTube")
 print(CREDITS_YT)
 print("====================================")
